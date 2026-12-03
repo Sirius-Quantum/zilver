@@ -241,11 +241,6 @@ def serve(
     import uvicorn
     app = make_app(node, api_key=api_key, execute_secret=execute_secret,
                    on_executed=on_executed)
-    uvicorn.run(
-        app,
-        host=host,
-        port=port,
-        log_level=log_level,
-        ssl_keyfile=ssl_keyfile,
-        ssl_certfile=ssl_certfile,
-    )
+    from ._tls import run_uvicorn
+    run_uvicorn(app, host=host, port=port, log_level=log_level,
+                ssl_keyfile=ssl_keyfile, ssl_certfile=ssl_certfile)

@@ -11,6 +11,7 @@ try:
 except ImportError as exc:
     raise ImportError('the network client needs the network extra: pip install "zilver[network]"') from exc
 
+from ._tls import client_context
 from .node import NodeCapabilities, SimJob, JobResult
 from .batch_distributor import BatchResult
 
@@ -33,7 +34,7 @@ class NodeClient:
     Parameters
     ----------
     url:
-        Base URL of the node server, e.g. ``"http://192.168.1.5:7700"``.
+        Base URL of the node server, e.g. ``"https://192.168.1.5:7700"``.
         No trailing slash required.
     timeout:
         Per-request timeout in seconds.  Defaults to 30 s, which is generous
@@ -47,7 +48,7 @@ class NodeClient:
     -------
     ::
 
-        client = NodeClient("http://192.168.1.5:7700", api_key="abc123...")
+        client = NodeClient("https://192.168.1.5:7700", api_key="abc123...")
         job = SimJob(circuit_ops=[], n_qubits=4, n_params=0, params=[])
         result = client.execute(job)
         assert result.verify(job)
@@ -62,7 +63,7 @@ class NodeClient:
     ) -> None:
         self.url = url.rstrip("/")
         self.api_key = api_key
-        self._client = httpx.Client(timeout=timeout, verify=verify)
+        self._client = httpx.Client(timeout=timeout, verify=client_context(verify))
 
     def _auth_headers(self) -> dict[str, str]:
         key = getattr(self, "api_key", None)
@@ -159,7 +160,7 @@ class RegistryClient:
     Parameters
     ----------
     url:
-        Base URL of the registry server, e.g. ``"http://registry-host:7701"``.
+        Base URL of the registry server, e.g. ``"https://registry-host:7701"``.
     timeout:
         Per-request timeout in seconds.  Discovery calls are cheap and default
         to 10 s; adjust upward on unreliable networks.
@@ -171,8 +172,8 @@ class RegistryClient:
     -------
     ::
 
-        reg = RegistryClient("http://registry-host:7701")
-        ok = reg.register(node.caps, node_url="http://my-mac:7700")
+        reg = RegistryClient("https://registry-host:7701")
+        ok = reg.register(node.caps, node_url="https://my-mac:7700")
         api_key = reg.last_api_key   # store securely, e.g. Keychain
         # ... serve jobs ...
         reg.deregister(node.caps.node_id)
@@ -187,7 +188,7 @@ class RegistryClient:
     ) -> None:
         self.url = url.rstrip("/")
         self.api_key = api_key
-        self._client = httpx.Client(timeout=timeout, verify=verify)
+        self._client = httpx.Client(timeout=timeout, verify=client_context(verify))
         self.last_api_key: str | None = None
         # Sent on every register() from this client, so a re-registration
         # keeps the secret the running node server checks tokens against.
@@ -220,7 +221,7 @@ class RegistryClient:
             The node's hardware capabilities.
         node_url:
             The reachable HTTP base URL of the node server,
-            e.g. ``"http://192.168.1.10:7700"``.
+            e.g. ``"https://192.168.1.10:7700"``.
         private_key_bytes:
             Raw private key bytes.  Used when ``se_label`` is not set.
         public_key_bytes:
@@ -345,7 +346,7 @@ class RegistryClient:
         Returns
         -------
         str | None
-            The node's HTTP base URL, e.g. ``"http://192.168.1.5:7700"``,
+            The node's HTTP base URL, e.g. ``"https://192.168.1.5:7700"``,
             or ``None`` if no eligible node is available.
         """
         entry = self._match_entry(backend, n_qubits, min_stake)
@@ -467,7 +468,7 @@ class NetworkCoordinator:
         from zilver.client import NetworkCoordinator
         from zilver.node import SimJob
 
-        coord = NetworkCoordinator("http://registry-host:7701", api_key="abc...")
+        coord = NetworkCoordinator("https://registry-host:7701", api_key="abc...")
 
         job = SimJob(
             circuit_ops=[{"type": "h", "qubits": [0], "param_idx": None}],

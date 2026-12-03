@@ -117,9 +117,12 @@ def _resolve_tls(args: argparse.Namespace) -> tuple[str | None, str | None]:
             _node_ops.ensure_tls_cert(_ZILVER_DIR)
             print(f"Certificate written to {_ZILVER_DIR}/node.{{key,crt}}", file=sys.stderr)
         except ImportError:
+            if getattr(args, "host", "127.0.0.1") not in ("127.0.0.1", "localhost", "::1"):
+                sys.exit("Error: could not generate a TLS certificate and refusing to serve "
+                         f"{args.host} in clear text (API keys and jobs would cross the network "
+                         "unencrypted). Pass --ssl-cert and --ssl-key, or bind to 127.0.0.1.")
             print(
-                "Warning: could not generate a TLS certificate; starting without TLS. "
-                "Pass --ssl-cert and --ssl-key to serve HTTPS.",
+                "Warning: could not generate a TLS certificate; serving loopback without TLS.",
                 file=sys.stderr,
             )
             return None, None
@@ -320,7 +323,7 @@ def _cmd_node_start(args: argparse.Namespace) -> None:
     print(f"Serving {proto} on {args.host}:{args.port}  (Ctrl-C to stop)")
     if ssl_cert and not getattr(args, "ssl_cert", None):
         print("Warning: using a self-signed certificate. Clients must pass "
-              "verify='<path to node.crt>' (or verify=False) to NodeClient / NetworkCoordinator",
+              "verify='<path to node.crt>' to NodeClient / NetworkCoordinator (pins this node)",
               file=sys.stderr)
 
     serve(

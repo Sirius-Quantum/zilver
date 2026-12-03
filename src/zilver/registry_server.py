@@ -379,7 +379,7 @@ def make_registry_app(
 
         - ``caps`` — ``NodeCapabilities.to_dict()``
         - ``url``  — the node's reachable HTTP base URL,
-          e.g. ``"http://192.168.1.5:7700"``
+          e.g. ``"https://192.168.1.5:7700"``
 
         - ``execute_secret`` — at least 32 random hex characters the node
           generated. The registry signs the node's execute tokens with it and
@@ -908,11 +908,6 @@ def serve_registry(
         allow_private_urls=allow_private_urls,
         audit_log_path=Path(audit_log_path) if audit_log_path else None,
     )
-    uvicorn.run(
-        app,
-        host=host,
-        port=port,
-        log_level=log_level,
-        ssl_keyfile=ssl_keyfile,
-        ssl_certfile=ssl_certfile,
-    )
+    from ._tls import run_uvicorn
+    run_uvicorn(app, host=host, port=port, log_level=log_level,
+                ssl_keyfile=ssl_keyfile, ssl_certfile=ssl_certfile)
