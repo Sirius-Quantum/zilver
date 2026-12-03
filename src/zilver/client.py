@@ -11,7 +11,7 @@ try:
 except ImportError as exc:
     raise ImportError('the network client needs the network extra: pip install "zilver[network]"') from exc
 
-from ._tls import client_context
+from ._tls import client_context, node_context
 from .node import NodeCapabilities, SimJob, JobResult
 from .batch_distributor import BatchResult
 
@@ -60,10 +60,11 @@ class NodeClient:
         timeout: float = 30.0,
         api_key: str | None = None,
         verify:  bool | str = True,
+        tls_cert: str | None = None,
     ) -> None:
         self.url = url.rstrip("/")
         self.api_key = api_key
-        self._client = httpx.Client(timeout=timeout, verify=client_context(verify))
+        self._client = httpx.Client(timeout=timeout, verify=node_context(verify, tls_cert))
 
     def _auth_headers(self) -> dict[str, str]:
         key = getattr(self, "api_key", None)
@@ -207,6 +208,7 @@ class RegistryClient:
         private_key_bytes: bytes | None = None,
         public_key_bytes:  bytes | None = None,
         se_label:          str  | None = None,
+        tls_cert:          str  | None = None,
     ) -> bool:
         """
         Register (or re-register) a node with the registry.
@@ -229,6 +231,9 @@ class RegistryClient:
         se_label:
             hardware key label.  When set, signing uses the hardware
             key and ``private_key_bytes`` is ignored.
+        tls_cert:
+            PEM of the certificate the node serves. Signed into the
+            registration, so the registry and its clients pin it.
 
         Returns
         -------
@@ -242,11 +247,14 @@ class RegistryClient:
         """
         body: dict = {"caps": caps.to_dict(), "url": node_url,
                       "execute_secret": self.execute_secret}
+        if tls_cert:
+            body["tls_cert"] = tls_cert
 
         try:
             from . import _client_ops
             _client_ops.sign_registration_body(
-                body, node_url, private_key_bytes, public_key_bytes, se_label
+                body, node_url, private_key_bytes, public_key_bytes, se_label,
+                tls_cert=tls_cert,
             )
         except ImportError:
             pass
@@ -531,7 +539,8 @@ class NetworkCoordinator:
         # The node reports its own work to the registry; the client does not.
         execute_token = entry.get("execute_token") or self.api_key
         with NodeClient(entry.get("url", ""), timeout=self.timeout,
-                        api_key=execute_token, verify=self.verify) as node_client:
+                        api_key=execute_token, verify=self.verify,
+                        tls_cert=entry.get("tls_cert")) as node_client:
             return node_client.execute(job)
 
     def submit_batch(

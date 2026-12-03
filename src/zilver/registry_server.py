@@ -205,6 +205,8 @@ def make_registry_app(
     # Maps node_id → the secret the node sent at registration. The registry
     # signs execute tokens with it; it is never returned to anyone.
     node_execute_secrets: dict[str, str] = {}
+    # node_id -> PEM the node signed into its registration; pinned by canary and clients
+    node_certs: dict[str, str] = {}
     # Maps node_id → registered public key (hex).
     node_pubkeys:   dict[str, str] = {}
     # Maps pubkey_hex → node_id — enforces one slot per keypair.
@@ -233,6 +235,8 @@ def make_registry_app(
             node_urls[_row["node_id"]] = _row["url"]
             node_keys[_row["node_id"]] = _row["api_key"]
             node_execute_secrets[_row["node_id"]] = _row["execute_secret"]
+            if _row.get("tls_cert"):
+                node_certs[_row["node_id"]] = _row["tls_cert"]
             _pk = _row.get("pubkey_hex", "")
             if _pk:
                 node_pubkeys[_row["node_id"]] = _pk
@@ -277,7 +281,8 @@ def make_registry_app(
                     _store.set_online(node_id, False)
                 _audit("evict", node_id=node_id, reason="canary")
 
-        await _cn.maybe_check(node_url, token, on_fail=_on_fail)
+        await _cn.maybe_check(node_url, token, on_fail=_on_fail,
+                              tls_cert=node_certs.get(node_id))
 
     @asynccontextmanager
     async def _lifespan(application: FastAPI):  # type: ignore[type-arg]
@@ -351,6 +356,7 @@ def make_registry_app(
         job_tokens[job_token] = (node_id, client_key, time.monotonic())
         return {
             "url":           node_urls.get(node_id, ""),
+            "tls_cert":      node_certs.get(node_id, ""),
             "job_token":     job_token,
             "execute_token": issue_execute_token(
                 node_execute_secrets[node_id], node_id, job_token),
@@ -457,6 +463,8 @@ def make_registry_app(
             # Verify signature over payload (everything except signature field)
             signed_payload = {"caps": body["caps"], "url": url,
                               "pubkey": pubkey_hex, "timestamp": timestamp_str}
+            if body.get("tls_cert"):
+                signed_payload["tls_cert"] = body["tls_cert"]
             if _reg_ops is None:
                 raise HTTPException(status_code=503, detail="Signature verification unavailable")
             if not _reg_ops.verify_registration(pubkey_hex, key_type, signed_payload, signature_hex):
@@ -500,6 +508,11 @@ def make_registry_app(
         registration_index = len(reg._entries)
         reg.register(caps)
         node_urls[caps.node_id] = url
+        _tc = body.get("tls_cert") or ""
+        if _tc:
+            node_certs[caps.node_id] = _tc
+        else:
+            node_certs.pop(caps.node_id, None)
 
         key = _reg_ops.new_api_key() if _reg_ops is not None else secrets.token_hex(32)
         node_keys[caps.node_id] = key
@@ -520,6 +533,7 @@ def make_registry_app(
                 _pk,
                 datetime.now(tz=timezone.utc).timestamp(),
                 execute_secret,
+                tls_cert=_tc,
             )
 
         _audit("register", node_id=caps.node_id, url=url)

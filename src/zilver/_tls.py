@@ -34,6 +34,28 @@ def client_context(verify: bool | str = True) -> ssl.SSLContext:
     return ctx
 
 
+def pinned_context(cert_pem: str) -> ssl.SSLContext:
+    """Trust exactly one certificate: the one the node signed into its registration.
+
+    No CA store and no hostname check -- the pin IS the identity, so only the
+    holder of that certificate's private key can complete the handshake.
+    """
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = MIN_TLS
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.load_verify_locations(cadata=cert_pem)
+    return ctx
+
+
+def node_context(verify: bool | str, tls_cert: str | None) -> ssl.SSLContext:
+    """Context for reaching a node: its registered certificate when the registry
+    gave one and the caller left verification on, else client_context(verify)."""
+    if tls_cert and verify is True:
+        return pinned_context(tls_cert)
+    return client_context(verify)
+
+
 def run_uvicorn(app: object, *, host: str, port: int, log_level: str,
                 ssl_keyfile: str | None, ssl_certfile: str | None) -> None:
     """uvicorn.run, with the server context raised to TLS 1.3."""

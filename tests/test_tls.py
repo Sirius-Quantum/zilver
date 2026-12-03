@@ -86,3 +86,38 @@ def test_run_uvicorn_hardens_server(tmp_path, monkeypatch) -> None:
     run_uvicorn(lambda *a: None, host="127.0.0.1", port=0, log_level="warning",
                 ssl_keyfile=key, ssl_certfile=cert)
     assert seen["ctx"].minimum_version == MIN_TLS
+
+
+def test_pin_accepts_its_cert_and_rejects_a_lookalike(tmp_path) -> None:
+    from zilver._tls import node_context, pinned_context
+    (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
+    cert_a, key_a = _cert(tmp_path / "a")
+    cert_b, _ = _cert(tmp_path / "b")          # same CN and SAN, different key
+    srv = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); srv.load_cert_chain(cert_a, key_a)
+    pem_a = open(cert_a).read(); pem_b = open(cert_b).read()
+
+    def shake(ctx: ssl.SSLContext) -> str:
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(1)
+        port = s.getsockname()[1]
+
+        def serve() -> None:
+            conn, _ = s.accept()
+            try:
+                with srv.wrap_socket(conn, server_side=True) as w:
+                    w.recv(1)
+            except (ssl.SSLError, OSError):
+                pass
+        t = threading.Thread(target=serve, daemon=True); t.start()
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                with ctx.wrap_socket(raw, server_hostname="anything") as w:
+                    w.sendall(b"x"); return w.version()
+        finally:
+            t.join(5); s.close()
+
+    assert shake(pinned_context(pem_a)) == "TLSv1.3"
+    with pytest.raises(ssl.SSLCertVerificationError):
+        shake(pinned_context(pem_b))
+    assert node_context(True, pem_a).verify_mode == ssl.CERT_REQUIRED
+    assert node_context(True, None).check_hostname              # CA path when no pin
+    assert not node_context(False, pem_a).check_hostname        # explicit opt-out wins

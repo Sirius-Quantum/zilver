@@ -35,6 +35,7 @@ def _start_heartbeat(
     private_key_bytes: "bytes | None" = None,
     public_key_bytes:  "bytes | None" = None,
     se_label:          "str | None"   = None,
+    tls_cert:          "str | None"   = None,
 ) -> None:
     """
     Background daemon thread: heartbeat with auto-reconnect.
@@ -51,6 +52,7 @@ def _start_heartbeat(
                 private_key_bytes=private_key_bytes,
                 public_key_bytes=public_key_bytes,
                 se_label=se_label,
+                tls_cert=tls_cert,
             )
             new_key = reg_client.last_api_key
             if new_key:
@@ -224,9 +226,14 @@ def _cmd_node_start(args: argparse.Namespace) -> None:
         atexit.register(tunnel_proc.terminate)
         exit_with_tunnel(tunnel_proc)
         print(f"Tunnel: {public_url}")
+    # The node's own certificate is pinned only when clients reach it directly;
+    # a tunnel or --public-url endpoint presents its own (CA-issued) certificate.
+    tls_cert_pem: str | None = None
     if public_url:
         node_url = public_url.rstrip("/")
     else:
+        if ssl_cert:
+            tls_cert_pem = Path(ssl_cert).read_text()
         advertised_host = args.host if args.host != "0.0.0.0" else _local_ip()
         node_url = f"{scheme}://{advertised_host}:{args.port}"
         import ipaddress
@@ -269,7 +276,7 @@ def _cmd_node_start(args: argparse.Namespace) -> None:
             reg_client.register(node.caps, node_url,
                                 private_key_bytes=private_key_bytes,
                                 public_key_bytes=public_key_bytes,
-                                se_label=_se_label)
+                                se_label=_se_label, tls_cert=tls_cert_pem)
             # The registry issues a fresh key on every registration.
             new_key = reg_client.last_api_key
             if new_key and new_key != api_key:
@@ -303,6 +310,7 @@ def _cmd_node_start(args: argparse.Namespace) -> None:
                 private_key_bytes=private_key_bytes,
                 public_key_bytes=public_key_bytes,
                 se_label=_se_label,
+                tls_cert=tls_cert_pem,
             )
         except Exception as exc:
             print(f"Warning: could not register with registry: {exc}", file=sys.stderr)
